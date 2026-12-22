@@ -1079,9 +1079,10 @@ fn main() {
         iphone_link_apple::connection::set_loopback_only_test_mode(true);
     }
 
-    // Tahap 245 Pilar 2: Native Win32 Single-Instance Guard BEFORE server, tray, or UI.
-    // Bypassed ONLY for explicit diagnostic/test CLI flags.
-    let bypass_single_instance = should_bypass_single_instance(&args);
+    // Multi-instance is enabled by default so users can mirror iPhone + iPad side-by-side.
+    // Pass `--single-instance` to opt back into the Win32 single-instance mutex guard.
+    let force_single_instance = args.iter().any(|a| a == "--single-instance");
+    let bypass_single_instance = !force_single_instance || should_bypass_single_instance(&args);
     let _single_instance_guard = if !bypass_single_instance {
         match window_dwm::acquire_single_instance_or_restore_existing() {
             Some(guard) => Some(guard),

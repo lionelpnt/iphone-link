@@ -91,6 +91,7 @@ impl Default for NativeInputConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GlobalShortcutAction {
     ToggleKeyboard,
+    ToggleQuickNav,
     NavHome,
     NavRecent,
     CopyOcr,
@@ -113,6 +114,7 @@ pub fn resolve_global_shortcut(vk: u16, ctrl: bool, alt: bool, _shift: bool) -> 
             0x31 => Some(GlobalShortcutAction::NavHome),             // Ctrl+1
             0x32 => Some(GlobalShortcutAction::NavRecent),           // Ctrl+2
             0x4B => Some(GlobalShortcutAction::ToggleKeyboard),      // Ctrl+K
+            0x42 => Some(GlobalShortcutAction::ToggleQuickNav),      // Ctrl+B
             0x43 => Some(GlobalShortcutAction::IosCmd("copy")),        // Ctrl+C -> Cmd+C
             0x56 => Some(GlobalShortcutAction::IosCmd("paste")),       // Ctrl+V -> Cmd+V
             0x41 => Some(GlobalShortcutAction::IosCmd("select-all")),  // Ctrl+A -> Cmd+A

@@ -483,6 +483,7 @@ export component MainWindow inherits Window {
     in-out property <length> drawer-animated-w: 0px;
     in-out property <bool> is-landscape: false;
     in-out property <bool> is-fullscreen: false;
+    in-out property <bool> show-quick-nav: false;
     in-out property <int> rotation-deg: 0;
     in-out property <length> drawer-viewport-y: 0px;
 
@@ -1841,9 +1842,11 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    // BOTTOM QUICK NAV BAR (44px — < Swipe | • Home | □ Recent | Swipe >)
+                    // BOTTOM QUICK NAV BAR (44px — hidden by default, toggle with Ctrl+B)
                     quick-nav := Rectangle {
-                        height: 44px;
+                        visible: root.show-quick-nav;
+                        height: root.show-quick-nav ? 44px : 0px;
+                        clip: true;
                         background: root.surface-chrome;
                         animate background { duration: 180ms; easing: ease-in-out; }
 

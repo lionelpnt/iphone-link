@@ -80,6 +80,16 @@ pub const NATIVE_LANDSCAPE_HEIGHT: f32 = 468.0;
 pub const NATIVE_DRAWER_WIDTH: f32 = 360.0;
 pub const NATIVE_TOP_BAR_HEIGHT: f32 = 38.0;
 pub const NATIVE_QUICK_NAV_HEIGHT: f32 = 44.0;
+static QUICK_NAV_VISIBLE: AtomicBool = AtomicBool::new(true);
+
+#[inline]
+pub fn effective_quick_nav_height() -> f32 {
+    if QUICK_NAV_VISIBLE.load(Ordering::Relaxed) {
+        NATIVE_QUICK_NAV_HEIGHT
+    } else {
+        0.0
+    }
+}
 
 pub const SEQUOIA_BLUR_MAX_W: u32 = 120;
 pub const SEQUOIA_BLUR_MAX_H: u32 = 260;
@@ -657,7 +667,7 @@ pub fn compute_native_stage_physical_rect(
         logical_win_w.max(16.0)
     };
     let top_px = (NATIVE_TOP_BAR_HEIGHT * scale).round() as i32;
-    let nav_top_logical = (logical_win_h - NATIVE_QUICK_NAV_HEIGHT).max(NATIVE_TOP_BAR_HEIGHT + 16.0);
+    let nav_top_logical = (logical_win_h - effective_quick_nav_height()).max(NATIVE_TOP_BAR_HEIGHT + 16.0);
     let bottom_px = (nav_top_logical * scale).round() as i32;
     let phys_w = (stage_logical_w * scale).round().max(16.0) as u32;
     let phys_h = (bottom_px - top_px).max(16) as u32;
@@ -858,7 +868,7 @@ pub fn compute_active_video_physical_rect_with_drawer_w_and_mode(
     let logical_h = (ch as f32) / scale;
 
     let stage_y = (NATIVE_TOP_BAR_HEIGHT * scale).round() as i32;
-    let nav_top_logical = (logical_h - NATIVE_QUICK_NAV_HEIGHT).max(NATIVE_TOP_BAR_HEIGHT + 16.0);
+    let nav_top_logical = (logical_h - effective_quick_nav_height()).max(NATIVE_TOP_BAR_HEIGHT + 16.0);
     let stage_bottom = ((nav_top_logical * scale).round() as i32).min(ch as i32);
     let stage_h = (stage_bottom - stage_y).max(16) as u32;
     let dw = drawer_w_logical.clamp(0.0, NATIVE_DRAWER_WIDTH);
@@ -5789,6 +5799,9 @@ pub fn run_native_ui(
             return 1;
         }
     };
+    let start_with_nav = std::env::args().any(|a| a == "--show-nav");
+    QUICK_NAV_VISIBLE.store(start_with_nav, Ordering::SeqCst);
+    ui.set_show_quick_nav(start_with_nav);
 
     // Hydrate initial state from user_settings.json (Fresh-install always defaults stream_mode="auto")
     let (
@@ -10809,6 +10822,18 @@ pub fn run_native_ui(
                 record_ui_action("shortcut", &format!("{act:?}"), Some(&u));
                 match act {
                     GlobalShortcutAction::ToggleKeyboard => u.invoke_toggle_onscreen_keyboard(),
+                    GlobalShortcutAction::ToggleQuickNav => {
+                        let next = !u.get_show_quick_nav();
+                        QUICK_NAV_VISIBLE.store(next, Ordering::SeqCst);
+                        u.set_show_quick_nav(next);
+                        if hwnd != 0 {
+                            if let Some(ref p) = *pipe_rc.borrow() {
+                                let _ = sync_dcomp_video_layout_with_dims(hwnd, &u, p, &rect_sh, &dims_sh, None);
+                                let _ = p.force_present_now();
+                            }
+                        }
+                        u.window().request_redraw();
+                    }
                     GlobalShortcutAction::NavHome => u.invoke_nav_home(),
                     GlobalShortcutAction::NavRecent => u.invoke_nav_recent(),
                     GlobalShortcutAction::CopyOcr => u.invoke_copy_ocr_text(),
