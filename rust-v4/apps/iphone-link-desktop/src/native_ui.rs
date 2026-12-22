@@ -10837,16 +10837,7 @@ pub fn run_native_ui(
                 match act {
                     GlobalShortcutAction::ToggleKeyboard => u.invoke_toggle_onscreen_keyboard(),
                     GlobalShortcutAction::ToggleQuickNav => {
-                        let next = !u.get_show_quick_nav();
-                        QUICK_NAV_VISIBLE.store(next, Ordering::SeqCst);
-                        u.set_show_quick_nav(next);
-                        if hwnd != 0 {
-                            if let Some(ref p) = *pipe_rc.borrow() {
-                                let _ = sync_dcomp_video_layout_with_dims(hwnd, &u, p, &rect_sh, &dims_sh, None);
-                                let _ = p.force_present_now();
-                            }
-                        }
-                        u.window().request_redraw();
+                        u.invoke_toggle_drawer();
                     }
                     GlobalShortcutAction::NavHome => u.invoke_nav_home(),
                     GlobalShortcutAction::NavRecent => u.invoke_nav_recent(),
