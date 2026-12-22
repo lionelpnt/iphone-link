@@ -1517,9 +1517,7 @@ unsafe extern "system" fn dcomp_host_wnd_proc(
 
     match msg {
         WM_NCCALCSIZE_MSG => {
-            if wparam != 0 {
-                return 0;
-            }
+            // Preserve the native Windows 11 titlebar and non-client frame on WS_OVERLAPPEDWINDOW.
             def_proc()
         }
         WM_ERASEBKGND_MSG => 1,

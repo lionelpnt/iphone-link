@@ -634,31 +634,24 @@ pub fn compute_native_window_target_logical_size_for_profile(
     (total_w, base_h)
 }
 
-/// Computes target logical window `(width, height)` adapted to the live video dimensions
-/// so iPad landscape/portrait and iPhone portrait open with minimal black bars.
+/// Computes target logical window `(width, height)` adapted to the connected device and
+/// logical orientation (never using raw rotated AirPlay buffer dimensions for iPhone portrait).
 pub fn compute_auto_window_size_for_video(
     drawer_open: bool,
     is_ipad: bool,
-    video_w: u32,
-    video_h: u32,
+    _video_w: u32,
+    _video_h: u32,
     is_landscape: bool,
 ) -> (f32, f32) {
     let top_chrome = NATIVE_TOP_BAR_HEIGHT + effective_quick_nav_height();
-    let (base_w, base_h) = if video_w > 0 && video_h > 0 {
-        let aspect = (video_w as f32) / (video_h as f32).max(1.0);
-        if aspect >= 1.0 {
-            let target_w = if is_ipad { 960.0_f32 } else { 840.0_f32 };
-            let target_h = (target_w / aspect).clamp(320.0, 820.0);
-            (target_w.round(), (target_h + top_chrome).round())
+    let (base_w, base_h) = if is_landscape {
+        if is_ipad {
+            (960.0_f32, (670.0_f32 + top_chrome).round())
         } else {
-            let target_h = if is_ipad { 790.0_f32 } else { 750.0_f32 };
-            let target_w = (target_h * aspect).clamp(320.0, 760.0);
-            (target_w.round(), (target_h + top_chrome).round())
+            (NATIVE_LANDSCAPE_WIDTH, NATIVE_LANDSCAPE_HEIGHT)
         }
-    } else if is_landscape {
-        (NATIVE_LANDSCAPE_WIDTH, NATIVE_LANDSCAPE_HEIGHT)
     } else if is_ipad {
-        (NATIVE_IPAD_PORTRAIT_WIDTH, NATIVE_PORTRAIT_HEIGHT)
+        (NATIVE_IPAD_PORTRAIT_WIDTH, (790.0_f32 + top_chrome).round())
     } else {
         (NATIVE_PORTRAIT_WIDTH, NATIVE_PORTRAIT_HEIGHT)
     };
@@ -5860,7 +5853,7 @@ pub fn run_native_ui(
         let st = state.lock().unwrap();
         (
             st.theme != "light",
-            st.language == Lang::En,
+            true, // English forced default (Indonesian removed)
             if st.transport.eq_ignore_ascii_case("wifi") {
                 "wifi".to_string()
             } else {
