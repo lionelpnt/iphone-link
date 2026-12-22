@@ -1985,6 +1985,111 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
+                                // CARD 0.5: MIRRORING CONTROLS (merged from topbar)
+                                DrawerCard {
+                                    title: "CONTROLS";
+                                    dark-mode: root.dark-mode;
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        height: 32px;
+
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            border-radius: 5px;
+                                            border-width: 1px;
+                                            border-color: root.is-streaming-or-starting ? #EF4444AA : (root.dark-mode ? #FFFFFF18 : #00000018);
+                                            background: root.is-streaming-or-starting
+                                                ? (dc-stop-ta.has-hover ? #EF4444 : #DC2626)
+                                                : (dc-stop-ta.has-hover ? (root.dark-mode ? #3A3A3A : #EFEFEF) : (root.dark-mode ? #323232 : #F8F8F8));
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                spacing: 4px;
+                                                FluentIcon {
+                                                    y: (parent.height - self.height) / 2;
+                                                    name: root.is-streaming-or-starting ? "stop" : "play";
+                                                    icon-size: 10px;
+                                                    icon-color: root.is-streaming-or-starting ? #FFFFFF : root.text-primary;
+                                                }
+                                                Text {
+                                                    text: root.is-streaming-or-starting ? "Stop" : "Start";
+                                                    color: root.is-streaming-or-starting ? #FFFFFF : root.text-primary;
+                                                    font-size: 11px;
+                                                    font-weight: 600;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            dc-stop-ta := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => {
+                                                    if (root.is-streaming-or-starting) { root.stop-mirror(); }
+                                                    else { root.start-mirror(); }
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            border-radius: 5px;
+                                            border-width: 1px;
+                                            border-color: root.audio-live-active ? #10B981AA : (root.dark-mode ? #FFFFFF18 : #00000018);
+                                            background: dc-aud-ta.has-hover ? (root.dark-mode ? #3A3A3A : #EFEFEF) : (root.dark-mode ? #323232 : #F8F8F8);
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                spacing: 4px;
+                                                FluentIcon {
+                                                    y: (parent.height - self.height) / 2;
+                                                    name: (root.audio-live-state == "muted" || root.audio-live-state == "device" || root.audio-live-state == "error") ? "audio-off" : "audio-on";
+                                                    icon-size: 12px;
+                                                    icon-color: root.audio-live-active ? #34D399 : root.text-primary;
+                                                }
+                                                Text { text: "Audio"; color: root.text-primary; font-size: 11px; vertical-alignment: center; }
+                                            }
+                                            dc-aud-ta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-audio-mute(); } }
+                                        }
+
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            border-radius: 5px;
+                                            border-width: 1px;
+                                            border-color: root.is-landscape ? (root.dark-mode ? #60CDFF88 : #0067C088) : (root.dark-mode ? #FFFFFF18 : #00000018);
+                                            background: dc-rot-ta.has-hover ? (root.dark-mode ? #3A3A3A : #EFEFEF) : (root.dark-mode ? #323232 : #F8F8F8);
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                spacing: 4px;
+                                                FluentIcon {
+                                                    y: (parent.height - self.height) / 2;
+                                                    name: "rotate";
+                                                    icon-size: 11px;
+                                                    icon-color: root.is-landscape ? (root.dark-mode ? #60CDFF : #0067C0) : root.text-primary;
+                                                }
+                                                Text { text: "Rotate"; color: root.text-primary; font-size: 11px; vertical-alignment: center; }
+                                            }
+                                            dc-rot-ta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-landscape(); } }
+                                        }
+
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            border-radius: 5px;
+                                            border-width: 1px;
+                                            border-color: root.dark-mode ? #FFFFFF18 : #00000018;
+                                            background: dc-fs-ta.has-hover ? (root.dark-mode ? #3A3A3A : #EFEFEF) : (root.dark-mode ? #323232 : #F8F8F8);
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                spacing: 4px;
+                                                FluentIcon {
+                                                    y: (parent.height - self.height) / 2;
+                                                    name: root.is-fullscreen ? "fullscreen-exit" : "fullscreen";
+                                                    icon-size: 11px;
+                                                    icon-color: root.text-primary;
+                                                }
+                                                Text { text: "Full"; color: root.text-primary; font-size: 11px; vertical-alignment: center; }
+                                            }
+                                            dc-fs-ta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-fullscreen(); } }
+                                        }
+                                    }
+                                }
+
                                 // CARD 1: TAMPILAN & BAHASA
                                 DrawerCard {
                                     title: root.is-en ? "APPEARANCE & LANGUAGE" : "TAMPILAN & BAHASA";
