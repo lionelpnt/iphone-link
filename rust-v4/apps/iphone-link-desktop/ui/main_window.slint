@@ -673,7 +673,7 @@ export component MainWindow inherits Window {
             : ((root.is-airplay-waiting || root.phase == "starting" || (root.phase == "running" && !root.first-frame-ready)) ? 1.0 : 0.0));
     property <float> eff-sequoia-text-op: root.anti-blank-visible ? 0.0
         : (root.transition-active ? clamp(root.sequoia-text-opacity, 0.0, 1.0) : root.eff-sequoia-op);
-    property <bool> is-en: root.lang-en;
+    property <bool> is-en: true;
     property <bool> topbar-wide: root.drawer-open || root.is-landscape || root.is-fullscreen || root.width >= 500px;
 
     // Preserved & expanded callbacks wired to src/native_ui.rs
@@ -1040,27 +1040,6 @@ export component MainWindow inherits Window {
                             active: root.is-fullscreen;
                             dark-mode: root.dark-mode;
                             clicked => { root.toggle-fullscreen(); }
-                        }
-
-                        TopIconBtn {
-                            y: (parent.height - self.height) / 2;
-                            btn-size: bsize;
-                            icon-px: bicon;
-                            icon-name: "minimize";
-                            caption-btn: true;
-                            dark-mode: root.dark-mode;
-                            clicked => { root.minimize-window(); }
-                        }
-
-                        TopIconBtn {
-                            y: (parent.height - self.height) / 2;
-                            btn-size: bsize;
-                            icon-px: bicon;
-                            icon-name: "close";
-                            caption-btn: true;
-                            close-btn: true;
-                            dark-mode: root.dark-mode;
-                            clicked => { root.close-window(); }
                         }
                     }
                 }
@@ -2121,7 +2100,7 @@ export component MainWindow inherits Window {
                                         }
                                         Text {
                                             text: root.device-profile == "ipad" ? "iPad (4:3)"
-                                                : (root.device-profile == "iphone" ? "iPhone" : "Auto (iPhone)");
+                                                : (root.device-profile == "iphone" ? "iPhone" : "Auto");
                                             color: root.text-muted;
                                             font-size: 10.5px;
                                         }

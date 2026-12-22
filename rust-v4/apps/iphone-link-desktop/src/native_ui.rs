@@ -634,6 +634,42 @@ pub fn compute_native_window_target_logical_size_for_profile(
     (total_w, base_h)
 }
 
+/// Computes target logical window `(width, height)` adapted to the live video dimensions
+/// so iPad landscape/portrait and iPhone portrait open with minimal black bars.
+pub fn compute_auto_window_size_for_video(
+    drawer_open: bool,
+    is_ipad: bool,
+    video_w: u32,
+    video_h: u32,
+    is_landscape: bool,
+) -> (f32, f32) {
+    let top_chrome = NATIVE_TOP_BAR_HEIGHT + effective_quick_nav_height();
+    let (base_w, base_h) = if video_w > 0 && video_h > 0 {
+        let aspect = (video_w as f32) / (video_h as f32).max(1.0);
+        if aspect >= 1.0 {
+            let target_w = if is_ipad { 960.0_f32 } else { 840.0_f32 };
+            let target_h = (target_w / aspect).clamp(320.0, 820.0);
+            (target_w.round(), (target_h + top_chrome).round())
+        } else {
+            let target_h = if is_ipad { 790.0_f32 } else { 750.0_f32 };
+            let target_w = (target_h * aspect).clamp(320.0, 760.0);
+            (target_w.round(), (target_h + top_chrome).round())
+        }
+    } else if is_landscape {
+        (NATIVE_LANDSCAPE_WIDTH, NATIVE_LANDSCAPE_HEIGHT)
+    } else if is_ipad {
+        (NATIVE_IPAD_PORTRAIT_WIDTH, NATIVE_PORTRAIT_HEIGHT)
+    } else {
+        (NATIVE_PORTRAIT_WIDTH, NATIVE_PORTRAIT_HEIGHT)
+    };
+    let total_w = if drawer_open {
+        base_w + NATIVE_DRAWER_WIDTH
+    } else {
+        base_w
+    };
+    (total_w, base_h)
+}
+
 /// Computes the exact target logical window `(width, height)` for non-fullscreen states.
 pub fn compute_native_window_target_logical_size(drawer_open: bool, is_landscape: bool) -> (f32, f32) {
     compute_native_window_target_logical_size_for_profile(drawer_open, is_landscape, "auto")
@@ -11651,6 +11687,20 @@ pub fn run_native_ui(
                             p.set_rotation(plan.video_rotation_deg as u16);
                             p.set_window_landscape(plan.is_landscape);
                             airplay_auto_land_rc.set(plan.is_landscape);
+                            if !u.get_is_fullscreen() && hwnd != 0 {
+                                let ipad_now = is_ipad_target(
+                                    u.get_device_profile().as_str(),
+                                    u.get_device_model_name().as_str(),
+                                );
+                                let (lw, lh) = compute_auto_window_size_for_video(
+                                    u.get_drawer_open(),
+                                    ipad_now,
+                                    tel.width,
+                                    tel.height,
+                                    plan.is_landscape,
+                                );
+                                resize_window_preserve_origin(hwnd, lw, lh);
+                            }
                             airplay_oriented = true;
                         }
                     }
@@ -11675,10 +11725,16 @@ pub fn run_native_ui(
                             p.set_rotation(new_deg);
                             p.set_window_landscape(want_land);
                             if !u.get_is_fullscreen() && hwnd != 0 {
-                                let (lw, lh) = compute_native_window_target_logical_size_for_profile(
-                                    u.get_drawer_open(),
-                                    want_land,
+                                let ipad_now = is_ipad_target(
                                     u.get_device_profile().as_str(),
+                                    u.get_device_model_name().as_str(),
+                                );
+                                let (lw, lh) = compute_auto_window_size_for_video(
+                                    u.get_drawer_open(),
+                                    ipad_now,
+                                    tel.width,
+                                    tel.height,
+                                    want_land,
                                 );
                                 resize_window_preserve_origin(hwnd, lw, lh);
                             }

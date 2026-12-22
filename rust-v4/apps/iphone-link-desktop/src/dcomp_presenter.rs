@@ -2068,7 +2068,7 @@ pub fn create_single_dcomp_host(
             WS_EX_NOREDIRECTIONBITMAP | WS_EX_APPWINDOW,
             class_w.as_ptr(),
             title_w.as_ptr(),
-            WS_POPUP_FLAG | WS_THICKFRAME_FLAG | WS_MINIMIZEBOX_FLAG | WS_SYSMENU_FLAG,
+            0x00CF_0000, // WS_OVERLAPPEDWINDOW: native Windows 11 titlebar, Snap Layouts & caption buttons
             x,
             y,
             phys_w.max(320) as i32,
