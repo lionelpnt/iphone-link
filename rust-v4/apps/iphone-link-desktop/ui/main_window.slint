@@ -1990,6 +1990,42 @@ export component MainWindow inherits Window {
                                     title: "CONTROLS";
                                     dark-mode: root.dark-mode;
 
+                                    Rectangle {
+                                        height: 26px;
+                                        border-radius: 13px;
+                                        border-width: 1px;
+                                        border-color: root.phase == "running" ? #10B981AA
+                                            : (root.phase == "starting" ? (root.dark-mode ? #60CDFF99 : #0067C099)
+                                                : (root.dark-mode ? #FFFFFF18 : #00000018));
+                                        background: root.phase == "running" ? (root.dark-mode ? #064E3B99 : #D1FAE5)
+                                            : (root.phase == "starting" ? (root.dark-mode ? #1E3A5F99 : #DBEAFE)
+                                                : (root.dark-mode ? #262626 : #F0F0F0));
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 6px;
+                                            alignment: start;
+                                            Rectangle {
+                                                y: (parent.height - self.height) / 2;
+                                                width: 8px;
+                                                height: 8px;
+                                                border-radius: 4px;
+                                                background: root.phase == "running" ? #10B981
+                                                    : (root.phase == "starting" ? #38BDF8 : #9CA3AF);
+                                            }
+                                            Text {
+                                                text: root.status-pill;
+                                                color: root.phase == "running" ? (root.dark-mode ? #6EE7B7 : #065F46)
+                                                    : (root.phase == "starting" ? (root.dark-mode ? #93C5FD : #1E40AF)
+                                                        : root.text-muted);
+                                                font-size: 11px;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                        }
+                                    }
+
                                     HorizontalLayout {
                                         spacing: 6px;
                                         height: 32px;
