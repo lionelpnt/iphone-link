@@ -901,20 +901,11 @@ pub fn compute_active_video_physical_rect_with_drawer_w_and_mode(
     let stage_aspect = (stage_w as f64) / (stage_h as f64);
     let orientation_mismatched = (eff_w > eff_h) != ((stage_w as f64) > (stage_h as f64));
 
-    // Portrait non-fullscreen AirPlay under AutoFit/EdgeToEdge locks cleanly to full stage
-    // `(0, stage_y, stage_w, stage_h)` even under adaptive resolution scaling (990x2160 <-> 640x1388).
-    let airplay_portrait_autofit_fill =
-        is_airplay_mode && !is_fullscreen && !is_landscape && !orientation_mismatched && fit_mode == FitMode::AutoFit;
-    // Horizontal non-fullscreen AirPlay under AutoFit/EdgeToEdge locks cleanly to full stage
-    // `(0, stage_y, stage_w, stage_h)` across 2160x994 (0°) & 994x2160 (270° CW) with 0 pillarbox.
-    let airplay_landscape_autofit_fill =
-        is_airplay_mode && !is_fullscreen && is_landscape && !orientation_mismatched && fit_mode == FitMode::AutoFit;
-
+    // scrcpy-style autoscale: in AutoFit mode, only fill edge-to-edge when the window aspect
+    // ratio closely matches the video (<4% delta); otherwise preserve aspect ratio via `scale_fit`.
     let fill_stage = !is_fullscreen
         && !orientation_mismatched
         && (fit_mode == FitMode::EdgeToEdge
-            || airplay_portrait_autofit_fill
-            || airplay_landscape_autofit_fill
             || ((target_aspect - stage_aspect).abs() / stage_aspect) < 0.04);
 
     let (vx, vy, vw, vh) = if is_fullscreen && !is_landscape {
@@ -6769,6 +6760,9 @@ pub fn run_native_ui(
         let ls_cancel_c = ls_cancel.clone();
         let ls_abort_c = ls_abort_slot.clone();
         ui.on_close_window(move || {
+            if hid::is_stealth_dim_active() {
+                let _ = hid::set_iphone_physical_brightness("restore", hid::STEALTH_RESTORE_DEFAULT_STEPS, false);
+            }
             stop_flag_c.store(true, Ordering::SeqCst);
             streaming_rc.store(false, Ordering::SeqCst);
             v_act.store(false, Ordering::SeqCst);
@@ -8204,11 +8198,22 @@ pub fn run_native_ui(
                 let lock_t = sess_lock.clone();
                 std::thread::spawn(move || {
                     let _guard = lock_t.lock().unwrap_or_else(|e| e.into_inner());
+                    if hid::is_stealth_dim_active() {
+                        let _ = inprocess_api(&st_t, &wd_t, "POST", "/api/device/stealth", r#"{"enabled":false}"#);
+                    }
                     let _ = inprocess_api(&st_t, &wd_t, "POST", "/api/screen/stop", "{}");
                 });
                 record_ui_action("stop_mirror", "ok=true", None);
                 return;
             };
+            if hid::is_stealth_dim_active() || u.get_stealth_active() {
+                u.set_stealth_active(false);
+                let st_r = st_c.clone();
+                let wd_r = wd_c.clone();
+                std::thread::spawn(move || {
+                    let _ = inprocess_api(&st_r, &wd_r, "POST", "/api/device/stealth", r#"{"enabled":false}"#);
+                });
+            }
             record_ui_action("stop_mirror", "ok=true", Some(&u));
 
             let live_blur_rgba = if u.get_video_layer_active() {
@@ -10771,6 +10776,15 @@ pub fn run_native_ui(
 
             // Fast path: immediate Sequoia Blur-to-Sharp Frame #1 reveal without waiting for tick % 6
             let frame1_hit = rev_flag.swap(false, Ordering::SeqCst);
+            if frame1_hit && !u.get_stealth_active() {
+                let want_auto_stealth = st_c
+                    .lock()
+                    .ok()
+                    .is_some_and(|st| st.stealth_dim);
+                if want_auto_stealth {
+                    u.invoke_toggle_stealth();
+                }
+            }
             let is_fading_out = r_anim_s
                 .borrow()
                 .as_ref()
