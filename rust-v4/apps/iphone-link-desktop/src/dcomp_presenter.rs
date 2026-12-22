@@ -1119,6 +1119,7 @@ const WM_SYSCHAR_MSG: u32 = 0x0106;
 const WM_MOUSEMOVE_MSG: u32 = 0x0200;
 const WM_LBUTTONDOWN_MSG: u32 = 0x0201;
 const WM_LBUTTONUP_MSG: u32 = 0x0202;
+const WM_RBUTTONDOWN_MSG: u32 = 0x0204;
 const WM_MBUTTONDOWN_MSG: u32 = 0x0207;
 const WM_XBUTTONDOWN_MSG: u32 = 0x020B;
 const WM_MOUSEWHEEL_MSG: u32 = 0x020A;
@@ -1801,6 +1802,21 @@ unsafe extern "system" fn dcomp_host_wnd_proc(
                 });
             }
             0
+        }
+        WM_RBUTTONDOWN_MSG => {
+            let cx = (lparam & 0xFFFF) as i16 as i32;
+            let cy = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            if host
+                .hooks
+                .borrow()
+                .as_ref()
+                .map(|h| (h.on_pointer_event)(msg, cx, cy))
+                .unwrap_or(false)
+            {
+                0
+            } else {
+                (fns.def_window_proc_w)(hwnd_ptr, msg, wparam, lparam)
+            }
         }
         WM_MBUTTONDOWN_MSG => {
             let cx = (lparam & 0xFFFF) as i16 as i32;

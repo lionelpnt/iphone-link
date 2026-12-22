@@ -6464,6 +6464,14 @@ pub fn run_native_ui(
                     crop,
                 );
 
+                if msg == 0x0204 {
+                    // Right-click inside the active mirrored video -> iOS edge SwipeBack
+                    if hit.is_some() {
+                        let _ = m_tx.send(GlobalShortcutAction::SwipeBack);
+                        return true;
+                    }
+                    return false;
+                }
                 if msg == 0x0201 {
                     // WM_LBUTTONDOWN: only start HID touch inside active iPhone screen (blur wings go to Slint)
                     if let Some((hid_x, hid_y)) = hit {
