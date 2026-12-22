@@ -4070,15 +4070,29 @@ fn compute_resize_preserve_origin_rect(
     let scale = query_hwnd_scale(hwnd);
     let wa = query_work_area(hwnd);
     let mut cur = WinRect::default();
+    let mut cli = WinRect::default();
     if hwnd != 0 {
         if let Some(get_rect) = api.get_window_rect {
             unsafe {
                 let _ = get_rect(hwnd, &mut cur);
             }
         }
+        if let Some(get_cli) = api.get_client_rect {
+            unsafe {
+                let _ = get_cli(hwnd, &mut cli);
+            }
+        }
     }
-    let phys_w = (logical_w * scale).round().min((wa.width() - 16) as f32).max(320.0) as i32;
-    let phys_h = (logical_h * scale).round().min((wa.height() - 16) as f32).max(400.0) as i32;
+    // Account for WS_OVERLAPPEDWINDOW non-client borders and native titlebar so the inner client
+    // area matches (logical_w * scale, logical_h * scale) without clipping the video or drawer.
+    let frame_w = ((cur.right - cur.left) - (cli.right - cli.left)).max(0);
+    let frame_h = ((cur.bottom - cur.top) - (cli.bottom - cli.top)).max(0);
+    let phys_w = ((logical_w * scale).round() as i32 + frame_w)
+        .min(wa.width() - 16)
+        .max(320);
+    let phys_h = ((logical_h * scale).round() as i32 + frame_h)
+        .min(wa.height() - 16)
+        .max(400);
     let mut x = cur.left;
     let mut y = cur.top;
     if x + phys_w > wa.right {
