@@ -78,7 +78,7 @@ pub const NATIVE_PORTRAIT_HEIGHT: f32 = 832.0;
 pub const NATIVE_LANDSCAPE_WIDTH: f32 = 840.0;
 pub const NATIVE_LANDSCAPE_HEIGHT: f32 = 468.0;
 pub const NATIVE_DRAWER_WIDTH: f32 = 360.0;
-pub const NATIVE_TOP_BAR_HEIGHT: f32 = 38.0;
+pub const NATIVE_TOP_BAR_HEIGHT: f32 = 0.0;
 pub const NATIVE_QUICK_NAV_HEIGHT: f32 = 44.0;
 static QUICK_NAV_VISIBLE: AtomicBool = AtomicBool::new(true);
 

@@ -491,7 +491,7 @@ export component MainWindow inherits Window {
     in-out property <bool> video-layer-active: false;
     in-out property <bool> first-frame-ready: false;
     in-out property <length> video-hole-x: 0px;
-    in-out property <length> video-hole-y: 38px;
+    in-out property <length> video-hole-y: 0px;
     in-out property <length> video-hole-w: 346px;
     in-out property <length> video-hole-h: 750px;
     in-out property <image> reveal-blur-image;
@@ -796,10 +796,11 @@ export component MainWindow inherits Window {
             spacing: 0px;
 
             // =========================================================================
-            // TOP BAR (38px — Non-overlapping icons, isolated drag spacer, zero emoji)
-            // =========================================================================
+            // TOP BAR hidden (controls moved to Settings drawer, toggle with Ctrl+B)
             top-bar := Rectangle {
-                height: 38px;
+                visible: false;
+                height: 0px;
+                clip: true;
                 background: root.surface-chrome;
                 animate background { duration: 180ms; easing: ease-in-out; }
 
@@ -1063,7 +1064,7 @@ export component MainWindow inherits Window {
                         background: transparent;
 
                         property <length> hole-rel-x: clamp(root.video-hole-x, 0px, self.width);
-                        property <length> hole-rel-y: clamp(root.video-hole-y - 38px, 0px, self.height);
+                        property <length> hole-rel-y: clamp(root.video-hole-y, 0px, self.height);
                         property <length> hole-rel-w: min(root.video-hole-w, max(0px, self.width - self.hole-rel-x));
                         property <length> hole-rel-h: min(root.video-hole-h, max(0px, self.height - self.hole-rel-y));
                         property <bool> fs-portrait: root.is-fullscreen && !root.is-landscape;
