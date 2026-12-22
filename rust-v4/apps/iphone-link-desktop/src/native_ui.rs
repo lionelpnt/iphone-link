@@ -6065,6 +6065,7 @@ pub fn run_native_ui(
 
     // Shared input router, Single-Source-of-Truth video rect, & Win32 message-only tray icon
     let (shortcut_tx, shortcut_rx) = mpsc::channel::<GlobalShortcutAction>();
+    let mouse_shortcut_tx = shortcut_tx.clone();
     let input_router = Arc::new(NativeInputRouter::new(shortcut_tx));
     input_router.update_config(|c| {
         c.trackpad_speed_pct = init_tp_speed.clamp(30, 200) as u32;
@@ -6385,7 +6386,17 @@ pub fn run_native_ui(
             let cap_c = pointer_captured_hook.clone();
             let router_c = input_router.clone();
             let ls_pin_p = ls_pin_editing.clone();
+            let m_tx = mouse_shortcut_tx.clone();
             Box::new(move |msg, cx, cy| {
+                // Configurable mouse navigation buttons (defaults: middle click -> Home, XBUTTON1 -> Recent)
+                if msg == 0x0207 {
+                    let _ = m_tx.send(GlobalShortcutAction::NavHome);
+                    return true;
+                }
+                if msg == 0x020B && cy == 1 {
+                    let _ = m_tx.send(GlobalShortcutAction::NavRecent);
+                    return true;
+                }
                 let is_up = msg == 0x0202; // WM_LBUTTONUP
                 let was_captured = cap_c.load(Ordering::Relaxed);
                 let rect = rect_c.lock().map(|g| *g).unwrap_or_default();
