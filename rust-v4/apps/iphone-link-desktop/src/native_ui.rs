@@ -151,6 +151,95 @@ fn apply_hydrated_pin_to_ui(ui: &MainWindow, hydrated_pin: Option<&str>) {
     }
 }
 
+/// Per-device settings profile stored in `per_device_settings.json` beside `user_settings.json`.
+#[derive(Debug, Clone)]
+pub struct PerDeviceProfile {
+    pub crop: (i32, i32, i32, i32),
+    pub fit_mode: String,
+    pub auto_rotate: bool,
+    pub device_profile: String,
+}
+
+pub fn resolve_per_device_settings_path() -> PathBuf {
+    server_v4::user_settings_file_path()
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("per_device_settings.json")
+}
+
+pub fn save_per_device_profile(udid: &str, prof: &PerDeviceProfile) {
+    let key = udid.trim();
+    if key.is_empty() {
+        return;
+    }
+    let path = resolve_per_device_settings_path();
+    let mut map = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+
+    let mut entry = serde_json::Map::new();
+    entry.insert("cropTop".into(), serde_json::Value::Number(serde_json::Number::PosInt(prof.crop.0.clamp(0, 24) as u64)));
+    entry.insert("cropBottom".into(), serde_json::Value::Number(serde_json::Number::PosInt(prof.crop.1.clamp(0, 24) as u64)));
+    entry.insert("cropLeft".into(), serde_json::Value::Number(serde_json::Number::PosInt(prof.crop.2.clamp(0, 24) as u64)));
+    entry.insert("cropRight".into(), serde_json::Value::Number(serde_json::Number::PosInt(prof.crop.3.clamp(0, 24) as u64)));
+    entry.insert("fitMode".into(), serde_json::Value::String(prof.fit_mode.clone()));
+    entry.insert("autoRotate".into(), serde_json::Value::Bool(prof.auto_rotate));
+    entry.insert("deviceProfile".into(), serde_json::Value::String(prof.device_profile.clone()));
+    map.insert(key.to_string(), serde_json::Value::Object(entry));
+
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(&serde_json::Value::Object(map)) {
+        let _ = std::fs::write(&path, json);
+    }
+}
+
+pub fn load_per_device_profile(udid: &str) -> Option<PerDeviceProfile> {
+    let key = udid.trim();
+    if key.is_empty() {
+        return None;
+    }
+    let raw = std::fs::read_to_string(resolve_per_device_settings_path()).ok()?;
+    let root = serde_json::from_str(&raw).ok()?;
+    let entry = root.get(key)?;
+    Some(PerDeviceProfile {
+        crop: (
+            entry.get("cropTop").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 24) as i32,
+            entry.get("cropBottom").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 24) as i32,
+            entry.get("cropLeft").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 24) as i32,
+            entry.get("cropRight").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 24) as i32,
+        ),
+        fit_mode: entry
+            .get("fitMode")
+            .and_then(|v| v.as_str())
+            .unwrap_or("autofit")
+            .to_string(),
+        auto_rotate: entry.get("autoRotate").and_then(|v| v.as_bool()).unwrap_or(true),
+        device_profile: entry
+            .get("deviceProfile")
+            .and_then(|v| v.as_str())
+            .unwrap_or("auto")
+            .to_string(),
+    })
+}
+
+fn snapshot_ui_device_profile(u: &MainWindow) -> PerDeviceProfile {
+    PerDeviceProfile {
+        crop: (
+            u.get_crop_top().clamp(0, 24),
+            u.get_crop_bottom().clamp(0, 24),
+            u.get_crop_left().clamp(0, 24),
+            u.get_crop_right().clamp(0, 24),
+        ),
+        fit_mode: u.get_fit_mode().to_string(),
+        auto_rotate: u.get_auto_rotate(),
+        device_profile: u.get_device_profile().to_string(),
+    }
+}
+
 /// Resolves primary privacy-safe blur cache path beside `user_settings.json`.
 pub fn resolve_sequoia_blur_cache_path() -> PathBuf {
     server_v4::user_settings_file_path()
@@ -6827,6 +6916,10 @@ pub fn run_native_ui(
         let ls_cancel_c = ls_cancel.clone();
         let ls_abort_c = ls_abort_slot.clone();
         ui.on_close_window(move || {
+            if let Some(u) = ui_weak.upgrade() {
+                let cur_udid = u.get_selected_udid().to_string();
+                save_per_device_profile(&cur_udid, &snapshot_ui_device_profile(&u));
+            }
             if hid::is_stealth_dim_active() {
                 let _ = hid::set_iphone_physical_brightness("restore", hid::STEALTH_RESTORE_DEFAULT_STEPS, false);
             }
@@ -7800,10 +7893,43 @@ pub fn run_native_ui(
         let st_c = state.clone();
         let wd_c = web_dir.clone();
         let ls_hints_sel = ls_active_hint_ips.clone();
+        let crop_sel = live_manual_crop.clone();
+        let pipe_sel = pipeline.clone();
         ui.on_select_device(move |udid_ss| {
             let udid = udid_ss.to_string();
             if let Some(u) = ui_weak.upgrade() {
+                let prev_udid = u.get_selected_udid().to_string();
+                if !prev_udid.is_empty() && prev_udid != udid {
+                    save_per_device_profile(&prev_udid, &snapshot_ui_device_profile(&u));
+                }
                 u.set_selected_udid(SharedString::from(udid.as_str()));
+                if let Some(prof) = load_per_device_profile(&udid) {
+                    u.set_crop_top(prof.crop.0);
+                    u.set_crop_bottom(prof.crop.1);
+                    u.set_crop_left(prof.crop.2);
+                    u.set_crop_right(prof.crop.3);
+                    u.set_fit_mode(SharedString::from(prof.fit_mode.as_str()));
+                    u.set_auto_rotate(prof.auto_rotate);
+                    u.set_device_profile(SharedString::from(prof.device_profile.as_str()));
+                    if let Ok(mut g) = crop_sel.lock() {
+                        *g = (
+                            prof.crop.0 as u32,
+                            prof.crop.1 as u32,
+                            prof.crop.2 as u32,
+                            prof.crop.3 as u32,
+                        );
+                    }
+                    if let Some(ref p) = *pipe_sel.borrow() {
+                        p.set_crop(
+                            prof.crop.0 as u32,
+                            prof.crop.1 as u32,
+                            prof.crop.2 as u32,
+                            prof.crop.3 as u32,
+                        );
+                        p.set_auto_rotate_enabled(prof.auto_rotate);
+                        p.set_ipad_profile(prof.device_profile.eq_ignore_ascii_case("ipad"));
+                    }
+                }
             }
             let body = format!(r#"{{"udid":"{}"}}"#, escape_json(&udid));
             let st_t = st_c.clone();
@@ -9159,6 +9285,8 @@ pub fn run_native_ui(
             if let Some(ref p) = *pipe_rc.borrow() {
                 p.set_crop(ct, cb, cl, cr);
             }
+            let cur_udid = u.get_selected_udid().to_string();
+            save_per_device_profile(&cur_udid, &snapshot_ui_device_profile(&u));
             let body = format!(
                 r#"{{"crop":{{"top":{ct},"bottom":{cb},"left":{cl},"right":{cr}}}}}"#
             );
