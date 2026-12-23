@@ -15480,8 +15480,10 @@ impl NativeServer {
             st.server_port = actual_port;
         }
 
-        let temp_port = env::temp_dir().join("server_port.txt");
-        let _ = fs::write(temp_port, actual_port.to_string());
+        if actual_port == port {
+            let temp_port = env::temp_dir().join("server_port.txt");
+            let _ = fs::write(temp_port, actual_port.to_string());
+        }
 
         let running = Arc::new(AtomicBool::new(true));
         let running_clone = running.clone();

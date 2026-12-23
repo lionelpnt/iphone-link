@@ -1569,8 +1569,15 @@ impl LiveVideoPipeline {
                     if r_stop.load(Ordering::Relaxed) {
                         break;
                     }
+                    // Anti-freeze presenter watchdog: if decoded frames advance past `last_seq`
+                    // while wait_for_new_frame missed the wakeup, force a present pass.
+                    let ring_latest_seq = r_ring.latest_slot().map(|s| s.frame_seq).unwrap_or(0);
+                    let wd_catchup = is_vis && ring_latest_seq > last_seq;
+                    if wd_catchup {
+                        last_seq = ring_latest_seq;
+                    }
                     let forced = r_redraw.swap(false, Ordering::SeqCst);
-                    if got_new || forced || need_first_frame {
+                    if got_new || wd_catchup || forced || need_first_frame {
                         let mut notify_ready = false;
                         let mut probed_hevc_ar = false;
                         if let Ok(mut v) = r_view.lock() {

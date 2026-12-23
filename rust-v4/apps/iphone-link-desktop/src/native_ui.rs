@@ -226,6 +226,90 @@ pub fn load_per_device_profile(udid: &str) -> Option<PerDeviceProfile> {
     })
 }
 
+fn resolve_mouse_bindings_path() -> PathBuf {
+    server_v4::user_settings_file_path()
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("mouse_bindings.json")
+}
+
+#[derive(Debug, Clone, Copy)]
+struct MouseBindings {
+    middle: Option<GlobalShortcutAction>,
+    right: Option<GlobalShortcutAction>,
+    xbutton1: Option<GlobalShortcutAction>,
+    xbutton2: Option<GlobalShortcutAction>,
+}
+
+fn parse_mouse_action(name: &str) -> Option<GlobalShortcutAction> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "home" => Some(GlobalShortcutAction::NavHome),
+        "recent" | "recents" => Some(GlobalShortcutAction::NavRecent),
+        "back" | "swipeback" => Some(GlobalShortcutAction::SwipeBack),
+        "rotate" | "landscape" => Some(GlobalShortcutAction::ToggleLandscape),
+        "mute" => Some(GlobalShortcutAction::ToggleMute),
+        "stealth" => Some(GlobalShortcutAction::ToggleStealth),
+        "drawer" | "settings" => Some(GlobalShortcutAction::ToggleQuickNav),
+        "fullscreen" => None,
+        _ => None,
+    }
+}
+
+fn load_mouse_bindings() -> MouseBindings {
+    let path = resolve_mouse_bindings_path();
+    if !path.is_file() {
+        let default_json = "{\n  \"middle\": \"home\",\n  \"right\": \"back\",\n  \"xbutton1\": \"recent\",\n  \"xbutton2\": \"none\"\n}\n";
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&path, default_json);
+    }
+    let raw = std::fs::read_to_string(&path).unwrap_or_default();
+    let val = serde_json::from_str(&raw).ok();
+    let read = |key: &str, fallback: &str| -> Option<GlobalShortcutAction> {
+        let s = val
+            .as_ref()
+            .and_then(|v| v.get(key))
+            .and_then(|v| v.as_str())
+            .unwrap_or(fallback);
+        parse_mouse_action(s)
+    };
+    MouseBindings {
+        middle: read("middle", "home"),
+        right: read("right", "back"),
+        xbutton1: read("xbutton1", "recent"),
+        xbutton2: read("xbutton2", "none"),
+    }
+}
+
+fn update_host_window_title(hwnd: isize, model_name: &str) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowTextW(hWnd: isize, lpString: *const u16) -> i32;
+    }
+    static LAST_TITLE: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
+    if hwnd == 0 {
+        return;
+    }
+    let trimmed = model_name.trim();
+    let desired = if trimmed.is_empty() {
+        "iPhone Link".to_string()
+    } else {
+        format!("{trimmed} — iPhone Link")
+    };
+    let mutex = LAST_TITLE.get_or_init(|| std::sync::Mutex::new(String::new()));
+    if let Ok(mut guard) = mutex.lock() {
+        if *guard == desired {
+            return;
+        }
+        *guard = desired.clone();
+    }
+    let wide: Vec<u16> = desired.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let _ = SetWindowTextW(hwnd, wide.as_ptr());
+    }
+}
+
 fn snapshot_ui_device_profile(u: &MainWindow) -> PerDeviceProfile {
     PerDeviceProfile {
         crop: (
@@ -6524,15 +6608,29 @@ pub fn run_native_ui(
             let router_c = input_router.clone();
             let ls_pin_p = ls_pin_editing.clone();
             let m_tx = mouse_shortcut_tx.clone();
+            let mouse_binds = load_mouse_bindings();
             Box::new(move |msg, cx, cy| {
-                // Configurable mouse navigation buttons (defaults: middle click -> Home, XBUTTON1 -> Recent)
+                // Configurable mouse navigation buttons loaded from mouse_bindings.json
                 if msg == 0x0207 {
-                    let _ = m_tx.send(GlobalShortcutAction::NavHome);
-                    return true;
+                    if let Some(act) = mouse_binds.middle {
+                        let _ = m_tx.send(act);
+                        return true;
+                    }
+                    return false;
                 }
                 if msg == 0x020B && cy == 1 {
-                    let _ = m_tx.send(GlobalShortcutAction::NavRecent);
-                    return true;
+                    if let Some(act) = mouse_binds.xbutton1 {
+                        let _ = m_tx.send(act);
+                        return true;
+                    }
+                    return false;
+                }
+                if msg == 0x020B && cy == 2 {
+                    if let Some(act) = mouse_binds.xbutton2 {
+                        let _ = m_tx.send(act);
+                        return true;
+                    }
+                    return false;
                 }
                 let is_up = msg == 0x0202; // WM_LBUTTONUP
                 let was_captured = cap_c.load(Ordering::Relaxed);
@@ -6559,10 +6657,12 @@ pub fn run_native_ui(
                 );
 
                 if msg == 0x0204 {
-                    // Right-click inside the active mirrored video -> iOS edge SwipeBack
+                    // Right-click inside the active mirrored video -> configured action (default SwipeBack)
                     if hit.is_some() {
-                        let _ = m_tx.send(GlobalShortcutAction::SwipeBack);
-                        return true;
+                        if let Some(act) = mouse_binds.right {
+                            let _ = m_tx.send(act);
+                            return true;
+                        }
                     }
                     return false;
                 }
@@ -10968,6 +11068,7 @@ pub fn run_native_ui(
                 &logo_scale_sync,
             );
             let hwnd = hwnd_cell.get();
+            update_host_window_title(hwnd, u.get_device_model_name().as_str());
             let ap_native_land_now = mirror::is_airplay_active()
                 && pipe_rc
                     .borrow()

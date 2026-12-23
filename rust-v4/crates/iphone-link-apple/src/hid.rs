@@ -368,9 +368,69 @@ pub fn normalize_text_for_hid(text: &str) -> String {
 }
 
 /// Generate Multi-Step Shift Latching sequence for a single character (Tahap 53):
+/// - French accented chars on iOS/iPadOS US QWERTY hardware layout via Option (`0xE2`) dead keys
 /// - Shifted: `[0xE1] (14ms) -> [0xE1, key] (18ms) -> [0xE1] (8ms) -> [] (12ms)`
 /// - Unshifted: `[key] (20ms) -> [] (15ms)`
 pub fn generate_key_steps_for_char(ch: char) -> Option<Vec<KeyStep>> {
+    const KEY_LEFT_ALT: u8 = 0xE2;
+    let dead_key_seq: Option<(u8, u8, bool)> = match ch {
+        'é' => Some((0x08, 0x08, false)), // Opt+e, e
+        'É' => Some((0x08, 0x08, true)),
+        'è' => Some((0x35, 0x08, false)), // Opt+`, e
+        'È' => Some((0x35, 0x08, true)),
+        'ê' => Some((0x0C, 0x08, false)), // Opt+i, e
+        'Ê' => Some((0x0C, 0x08, true)),
+        'ë' => Some((0x18, 0x08, false)), // Opt+u, e
+        'Ë' => Some((0x18, 0x08, true)),
+        'à' => Some((0x35, 0x04, false)), // Opt+`, a
+        'À' => Some((0x35, 0x04, true)),
+        'â' => Some((0x0C, 0x04, false)), // Opt+i, a
+        'Â' => Some((0x0C, 0x04, true)),
+        'î' => Some((0x0C, 0x0C, false)), // Opt+i, i
+        'Î' => Some((0x0C, 0x0C, true)),
+        'ï' => Some((0x18, 0x0C, false)), // Opt+u, i
+        'Ï' => Some((0x18, 0x0C, true)),
+        'ô' => Some((0x0C, 0x12, false)), // Opt+i, o
+        'Ô' => Some((0x0C, 0x12, true)),
+        'ö' => Some((0x18, 0x12, false)), // Opt+u, o
+        'Ö' => Some((0x18, 0x12, true)),
+        'ù' => Some((0x35, 0x18, false)), // Opt+`, u
+        'Ù' => Some((0x35, 0x18, true)),
+        'û' => Some((0x0C, 0x18, false)), // Opt+i, u
+        'Û' => Some((0x0C, 0x18, true)),
+        'ü' => Some((0x18, 0x18, false)), // Opt+u, u
+        'Ü' => Some((0x18, 0x18, true)),
+        _ => None,
+    };
+    if ch == 'ç' || ch == 'Ç' {
+        let mut mods = vec![KEY_LEFT_ALT];
+        if ch == 'Ç' {
+            mods.push(KEY_SHIFT_LEFT);
+        }
+        let mut chord = mods.clone();
+        chord.push(0x06); // 'c'
+        return Some(vec![
+            KeyStep { keys: mods, duration_ms: 14 },
+            KeyStep { keys: chord, duration_ms: 18 },
+            KeyStep { keys: vec![], duration_ms: 12 },
+        ]);
+    }
+    if let Some((dead, base, upper)) = dead_key_seq {
+        let mut seq = vec![
+            KeyStep { keys: vec![KEY_LEFT_ALT], duration_ms: 14 },
+            KeyStep { keys: vec![KEY_LEFT_ALT, dead], duration_ms: 18 },
+            KeyStep { keys: vec![], duration_ms: 14 },
+        ];
+        if upper {
+            seq.push(KeyStep { keys: vec![KEY_SHIFT_LEFT], duration_ms: 12 });
+            seq.push(KeyStep { keys: vec![KEY_SHIFT_LEFT, base], duration_ms: 18 });
+            seq.push(KeyStep { keys: vec![], duration_ms: 12 });
+        } else {
+            seq.push(KeyStep { keys: vec![base], duration_ms: 18 });
+            seq.push(KeyStep { keys: vec![], duration_ms: 12 });
+        }
+        return Some(seq);
+    }
     let (code, needs_shift) = char_usage(ch)?;
     if needs_shift {
         Some(vec![
