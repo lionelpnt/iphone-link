@@ -8808,10 +8808,8 @@ pub fn run_native_ui(
                     let body = format!(r#"{{"audioMuted":{next_muted}}}"#);
                     let _ = inprocess_api(&st_t, &wd_t, "POST", "/api/settings", &body);
                     if next_muted {
+                        // PC-only mute: never send VolumeUp to the iPhone/iPad during a session.
                         server_v4::AUDIO_MANUALLY_STOPPED_THIS_SESSION.store(true, Ordering::SeqCst);
-                        if let Some(usages) = iphone_link_audio::global_zero_double_audio_guard().on_mute_or_device_only() {
-                            let _ = iphone_link_apple::physical_stream::dispatch_zero_double_audio_usages(usages);
-                        }
                         if iphone_link_audio::is_global_pc_audio_bridge_active()
                             || iphone_link_audio::is_global_pc_audio_bridge_connecting()
                         {
@@ -8819,11 +8817,7 @@ pub fn run_native_ui(
                         }
                     } else {
                         server_v4::AUDIO_MANUALLY_STOPPED_THIS_SESSION.store(false, Ordering::SeqCst);
-                        if !is_bt_mode {
-                            if let Some(usages) = iphone_link_audio::global_zero_double_audio_guard().on_unmute_while_active() {
-                                let _ = iphone_link_apple::physical_stream::dispatch_zero_double_audio_usages(usages);
-                            }
-                        } else if prefer_pc_now && phase_now == "running" && !loopback_only {
+                        if is_bt_mode && prefer_pc_now && phase_now == "running" && !loopback_only {
                             let _ = inprocess_api(
                                 &st_t,
                                 &wd_t,
