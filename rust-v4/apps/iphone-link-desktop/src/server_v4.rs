@@ -15469,8 +15469,7 @@ impl NativeServer {
         }
         let listener = match listener_opt {
             Some(l) => l,
-            None => TcpListener::bind(format!("127.0.0.1:{}", port))
-                .or_else(|_| TcpListener::bind(format!("{bind_host}:0")))
+            None => TcpListener::bind(format!("{bind_host}:0"))
                 .or_else(|_| TcpListener::bind("127.0.0.1:0"))
                 .map_err(|e| format!("Failed to bind TCP listener: {}", e))?,
         };
