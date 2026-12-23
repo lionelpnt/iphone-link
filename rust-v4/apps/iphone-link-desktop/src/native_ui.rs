@@ -6394,10 +6394,15 @@ pub fn run_native_ui(
     // Create Single Win32 HWND + 2-Layer DirectComposition Presenter with 0 ms white flash
     let init_scale = query_hwnd_scale(0);
     let init_wa = query_work_area(0);
+    let init_eff_prof = if is_ipad_target(init_prof.as_str(), ui.get_device_model_name().as_str()) {
+        "ipad"
+    } else {
+        init_prof.as_str()
+    };
     let (lw0, lh0) = compute_native_window_target_logical_size_for_profile(
         false,
         false,
-        init_prof.as_str(),
+        init_eff_prof,
     );
     let (wx0, wy0, wphys0, hphys0) = compute_centered_window_rect(lw0, lh0, init_scale, init_wa);
 
@@ -7428,11 +7433,31 @@ pub fn run_native_ui(
                     to_w,
                 });
             } else {
-                let (lw, lh) = compute_native_window_target_logical_size_for_profile(
-                    next_open,
-                    u.get_is_landscape(),
-                    u.get_device_profile().as_str(),
-                );
+                // Preserve the user's current stage width & height when toggling the Settings drawer
+                // instead of snapping back to the hardcoded iPhone portrait default (346x832).
+                let (lw, lh) = if hwnd != 0 {
+                    let (cw_now, ch_now) = read_live_hwnd_client_phys_size(hwnd);
+                    let s_now = query_hwnd_scale(hwnd).max(0.25);
+                    let cur_lw = (cw_now as f32) / s_now;
+                    let cur_lh = (ch_now as f32) / s_now;
+                    let new_lw = if next_open {
+                        cur_lw + NATIVE_DRAWER_WIDTH
+                    } else {
+                        (cur_lw - NATIVE_DRAWER_WIDTH).max(240.0)
+                    };
+                    (new_lw, cur_lh.max(320.0))
+                } else {
+                    compute_auto_window_size_for_video(
+                        next_open,
+                        is_ipad_target(
+                            u.get_device_profile().as_str(),
+                            u.get_device_model_name().as_str(),
+                        ),
+                        0,
+                        0,
+                        u.get_is_landscape(),
+                    )
+                };
                 if next_open {
                     u.set_drawer_open(true);
                     u.set_drawer_animated_w(NATIVE_DRAWER_WIDTH);
