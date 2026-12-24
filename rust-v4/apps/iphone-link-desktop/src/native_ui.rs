@@ -232,12 +232,76 @@ fn resolve_mouse_bindings_path() -> PathBuf {
         .join("mouse_bindings.json")
 }
 
-#[derive(Debug, Clone, Copy)]
+const MOUSE_ACTION_CYCLE: &[&str] = &[
+    "none", "home", "back", "recent", "rotate", "mute", "stealth", "drawer",
+];
+
+fn mouse_action_label(name: &str) -> &'static str {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "home" => "Home",
+        "recent" | "recents" => "Recent",
+        "back" | "swipeback" => "Back",
+        "rotate" | "landscape" => "Rotate",
+        "mute" => "Mute",
+        "stealth" => "Stealth",
+        "drawer" | "settings" => "Drawer",
+        _ => "Off",
+    }
+}
+
+fn next_mouse_action(cur: &str) -> &'static str {
+    let cur_lc = cur.trim().to_ascii_lowercase();
+    let idx = MOUSE_ACTION_CYCLE
+        .iter()
+        .position(|&a| a == cur_lc)
+        .unwrap_or(0);
+    MOUSE_ACTION_CYCLE[(idx + 1) % MOUSE_ACTION_CYCLE.len()]
+}
+
+#[derive(Debug, Clone)]
 struct MouseBindings {
+    middle_key: String,
+    right_key: String,
+    xbutton1_key: String,
+    xbutton2_key: String,
     middle: Option<GlobalShortcutAction>,
     right: Option<GlobalShortcutAction>,
     xbutton1: Option<GlobalShortcutAction>,
     xbutton2: Option<GlobalShortcutAction>,
+}
+
+impl MouseBindings {
+    fn from_keys(middle: &str, right: &str, xbutton1: &str, xbutton2: &str) -> Self {
+        Self {
+            middle_key: middle.trim().to_ascii_lowercase(),
+            right_key: right.trim().to_ascii_lowercase(),
+            xbutton1_key: xbutton1.trim().to_ascii_lowercase(),
+            xbutton2_key: xbutton2.trim().to_ascii_lowercase(),
+            middle: parse_mouse_action(middle),
+            right: parse_mouse_action(right),
+            xbutton1: parse_mouse_action(xbutton1),
+            xbutton2: parse_mouse_action(xbutton2),
+        }
+    }
+
+    fn save(&self) {
+        let path = resolve_mouse_bindings_path();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let json = format!(
+            "{{\n  \"middle\": \"{}\",\n  \"right\": \"{}\",\n  \"xbutton1\": \"{}\",\n  \"xbutton2\": \"{}\"\n}}\n",
+            self.middle_key, self.right_key, self.xbutton1_key, self.xbutton2_key
+        );
+        let _ = std::fs::write(&path, json);
+    }
+
+    fn apply_to_ui(&self, ui: &MainWindow) {
+        ui.set_mouse_middle_label(SharedString::from(mouse_action_label(&self.middle_key)));
+        ui.set_mouse_right_label(SharedString::from(mouse_action_label(&self.right_key)));
+        ui.set_mouse_xbutton1_label(SharedString::from(mouse_action_label(&self.xbutton1_key)));
+        ui.set_mouse_xbutton2_label(SharedString::from(mouse_action_label(&self.xbutton2_key)));
+    }
 }
 
 fn parse_mouse_action(name: &str) -> Option<GlobalShortcutAction> {
@@ -257,28 +321,25 @@ fn parse_mouse_action(name: &str) -> Option<GlobalShortcutAction> {
 fn load_mouse_bindings() -> MouseBindings {
     let path = resolve_mouse_bindings_path();
     if !path.is_file() {
-        let default_json = "{\n  \"middle\": \"home\",\n  \"right\": \"back\",\n  \"xbutton1\": \"recent\",\n  \"xbutton2\": \"none\"\n}\n";
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(&path, default_json);
+        let def = MouseBindings::from_keys("home", "back", "recent", "none");
+        def.save();
+        return def;
     }
     let raw = std::fs::read_to_string(&path).unwrap_or_default();
     let val = serde_json::from_str(&raw).ok();
-    let read = |key: &str, fallback: &str| -> Option<GlobalShortcutAction> {
-        let s = val
-            .as_ref()
+    let read_key = |key: &str, fallback: &str| -> String {
+        val.as_ref()
             .and_then(|v| v.get(key))
             .and_then(|v| v.as_str())
-            .unwrap_or(fallback);
-        parse_mouse_action(s)
+            .unwrap_or(fallback)
+            .to_string()
     };
-    MouseBindings {
-        middle: read("middle", "home"),
-        right: read("right", "back"),
-        xbutton1: read("xbutton1", "recent"),
-        xbutton2: read("xbutton2", "none"),
-    }
+    MouseBindings::from_keys(
+        &read_key("middle", "home"),
+        &read_key("right", "back"),
+        &read_key("xbutton1", "recent"),
+        &read_key("xbutton2", "none"),
+    )
 }
 
 fn update_host_window_title(hwnd: isize, model_name: &str) {
@@ -6369,6 +6430,44 @@ pub fn run_native_ui(
     }
     let video_active_hook = Arc::new(AtomicBool::new(false));
     let pointer_captured_hook = Arc::new(AtomicBool::new(false));
+    let mouse_binds_shared = Arc::new(Mutex::new(load_mouse_bindings()));
+    if let Ok(mb) = mouse_binds_shared.lock() {
+        mb.apply_to_ui(&ui);
+    }
+    {
+        let ui_w = ui.as_weak();
+        let mb_sh = mouse_binds_shared.clone();
+        ui.on_cycle_mouse_binding(move |slot| {
+            let Some(u) = ui_w.upgrade() else { return };
+            if let Ok(mut mb) = mb_sh.lock() {
+                match slot.as_str() {
+                    "middle" => {
+                        let next = next_mouse_action(&mb.middle_key);
+                        mb.middle_key = next.to_string();
+                        mb.middle = parse_mouse_action(next);
+                    }
+                    "right" => {
+                        let next = next_mouse_action(&mb.right_key);
+                        mb.right_key = next.to_string();
+                        mb.right = parse_mouse_action(next);
+                    }
+                    "xbutton1" => {
+                        let next = next_mouse_action(&mb.xbutton1_key);
+                        mb.xbutton1_key = next.to_string();
+                        mb.xbutton1 = parse_mouse_action(next);
+                    }
+                    "xbutton2" => {
+                        let next = next_mouse_action(&mb.xbutton2_key);
+                        mb.xbutton2_key = next.to_string();
+                        mb.xbutton2 = parse_mouse_action(next);
+                    }
+                    _ => return,
+                }
+                mb.save();
+                mb.apply_to_ui(&u);
+            }
+        });
+    }
     let hooks_rot_deg = Arc::new(std::sync::atomic::AtomicU16::new(0));
     let session_transition_lock = Arc::new(Mutex::new(()));
     let grab_in_flight = Arc::new(AtomicBool::new(false));
@@ -6608,25 +6707,33 @@ pub fn run_native_ui(
             let router_c = input_router.clone();
             let ls_pin_p = ls_pin_editing.clone();
             let m_tx = mouse_shortcut_tx.clone();
-            let mouse_binds = load_mouse_bindings();
+            let mouse_binds = mouse_binds_shared.clone();
+            let ctrl_pinch_active = Arc::new(AtomicBool::new(false));
+            let ctrl_pinch_cx = Arc::new(AtomicU32::new(0));
+            let ctrl_pinch_cy = Arc::new(AtomicU32::new(0));
+            let ctrl_pinch_start_y = Arc::new(AtomicI32::new(0));
+            let ctrl_pinch_last_span = Arc::new(AtomicU32::new(18000));
             Box::new(move |msg, cx, cy| {
-                // Configurable mouse navigation buttons loaded from mouse_bindings.json
+                // Configurable mouse navigation buttons synced with mouse_bindings.json & Settings UI
                 if msg == 0x0207 {
-                    if let Some(act) = mouse_binds.middle {
+                    let act = mouse_binds.lock().ok().and_then(|mb| mb.middle);
+                    if let Some(act) = act {
                         let _ = m_tx.send(act);
                         return true;
                     }
                     return false;
                 }
                 if msg == 0x020B && cy == 1 {
-                    if let Some(act) = mouse_binds.xbutton1 {
+                    let act = mouse_binds.lock().ok().and_then(|mb| mb.xbutton1);
+                    if let Some(act) = act {
                         let _ = m_tx.send(act);
                         return true;
                     }
                     return false;
                 }
                 if msg == 0x020B && cy == 2 {
-                    if let Some(act) = mouse_binds.xbutton2 {
+                    let act = mouse_binds.lock().ok().and_then(|mb| mb.xbutton2);
+                    if let Some(act) = act {
                         let _ = m_tx.send(act);
                         return true;
                     }
@@ -6641,6 +6748,7 @@ pub fn run_native_ui(
                 {
                     if was_captured && is_up {
                         cap_c.store(false, Ordering::SeqCst);
+                        ctrl_pinch_active.store(false, Ordering::SeqCst);
                     }
                     return false;
                 }
@@ -6659,7 +6767,8 @@ pub fn run_native_ui(
                 if msg == 0x0204 {
                     // Right-click inside the active mirrored video -> configured action (default SwipeBack)
                     if hit.is_some() {
-                        if let Some(act) = mouse_binds.right {
+                        let act = mouse_binds.lock().ok().and_then(|mb| mb.right);
+                        if let Some(act) = act {
                             let _ = m_tx.send(act);
                             return true;
                         }
@@ -6669,13 +6778,39 @@ pub fn run_native_ui(
                 if msg == 0x0201 {
                     // WM_LBUTTONDOWN: only start HID touch inside active iPhone screen (blur wings go to Slint)
                     if let Some((hid_x, hid_y)) = hit {
+                        let ctrl = win32()
+                            .get_key_state
+                            .is_some_and(|f| (unsafe { f(VK_CONTROL) } as u16 & 0x8000) != 0)
+                            || sub_c.ctrl_down.load(Ordering::Relaxed);
                         cap_c.store(true, Ordering::SeqCst);
-                        router_c.handle_pointer_event(StagePointerEvent::Down { hid_x, hid_y });
+                        if ctrl {
+                            // scrcpy-style progressive 2-finger pinch on Ctrl + drag
+                            ctrl_pinch_active.store(true, Ordering::SeqCst);
+                            ctrl_pinch_cx.store(hid_x as u32, Ordering::Relaxed);
+                            ctrl_pinch_cy.store(hid_y as u32, Ordering::Relaxed);
+                            ctrl_pinch_start_y.store(cy, Ordering::Relaxed);
+                            ctrl_pinch_last_span.store(18000, Ordering::Relaxed);
+                            let f = hid::pinch_contact_frame(hid_x, hid_y, 18000, true);
+                            let _ = hid::dispatch_physical_multitouch_frames(&[f, f], 10);
+                        } else {
+                            ctrl_pinch_active.store(false, Ordering::SeqCst);
+                            router_c.handle_pointer_event(StagePointerEvent::Down { hid_x, hid_y });
+                        }
                         return true;
                     }
                     return false;
                 }
                 if msg == 0x0200 && was_captured {
+                    if ctrl_pinch_active.load(Ordering::Relaxed) {
+                        let pcx = ctrl_pinch_cx.load(Ordering::Relaxed) as u16;
+                        let pcy = ctrl_pinch_cy.load(Ordering::Relaxed) as u16;
+                        let dy = ctrl_pinch_start_y.load(Ordering::Relaxed) - cy;
+                        let span = (18000i32 + dy.saturating_mul(120)).clamp(2000, 48000) as u16;
+                        ctrl_pinch_last_span.store(span as u32, Ordering::Relaxed);
+                        let f = hid::pinch_contact_frame(pcx, pcy, span, true);
+                        let _ = hid::dispatch_physical_multitouch_frames(&[f], 0);
+                        return true;
+                    }
                     let clamped_x = cx.clamp(rect.x, rect.x + (rect.width as i32).saturating_sub(1));
                     let clamped_y = cy.clamp(rect.y, rect.y + (rect.height as i32).saturating_sub(1));
                     if let Some((hid_x, hid_y)) = map_client_px_to_ios_hid_from_rect_with_crop(
@@ -6692,6 +6827,14 @@ pub fn run_native_ui(
                 }
                 if is_up && was_captured {
                     cap_c.store(false, Ordering::SeqCst);
+                    if ctrl_pinch_active.swap(false, Ordering::SeqCst) {
+                        let pcx = ctrl_pinch_cx.load(Ordering::Relaxed) as u16;
+                        let pcy = ctrl_pinch_cy.load(Ordering::Relaxed) as u16;
+                        let span = ctrl_pinch_last_span.load(Ordering::Relaxed) as u16;
+                        let rel = hid::pinch_contact_frame(pcx, pcy, span, false);
+                        let _ = hid::dispatch_physical_multitouch_frames(&[rel], 0);
+                        return true;
+                    }
                     let clamped_x = cx.clamp(rect.x, rect.x + (rect.width as i32).saturating_sub(1));
                     let clamped_y = cy.clamp(rect.y, rect.y + (rect.height as i32).saturating_sub(1));
                     if let Some((hid_x, hid_y)) = map_client_px_to_ios_hid_from_rect_with_crop(

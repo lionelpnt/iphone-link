@@ -301,6 +301,39 @@ pub fn swipe_direction_steps(dir: &str) -> Option<Vec<TouchStep>> {
     }
 }
 
+/// Compute a single symmetrically clamped 2-finger pinch contact frame around `(center_x, center_y)`.
+/// Guarantees `(x0 + x1) / 2 == cx` and `(y0 + y1) / 2 == cy` so zooming never introduces pan drift.
+pub fn pinch_contact_frame(
+    center_x: u16,
+    center_y: u16,
+    span: u16,
+    touching: bool,
+) -> [TouchscreenContact; 2] {
+    let margin_min = 500u16;
+    let margin_max = 65000u16;
+    let cx = center_x.clamp(margin_min + 200, margin_max - 200);
+    let cy = center_y.clamp(margin_min + 200, margin_max - 200);
+    let max_dx = cx.saturating_sub(margin_min).min(margin_max.saturating_sub(cx));
+    let max_dy = cy.saturating_sub(margin_min).min(margin_max.saturating_sub(cy));
+    let max_half = max_dx.min(max_dy.saturating_mul(2)).max(100);
+    let dx = (span.max(200) / 2).min(max_half);
+    let dy = dx / 2;
+    [
+        TouchscreenContact {
+            identity: 0,
+            touching,
+            x: cx - dx,
+            y: cy - dy,
+        },
+        TouchscreenContact {
+            identity: 1,
+            touching,
+            x: cx + dx,
+            y: cy + dy,
+        },
+    ]
+}
+
 /// Generate symmetric 2-finger pinch zoom multitouch contact frames centered at `(center_x, center_y)`.
 /// Clamps the pinch half-span symmetrically so the midpoint `(cx, cy)` NEVER drifts even near screen edges,
 /// and inserts an extra initial stationary frame so iOS latches both contacts cleanly before zooming.
@@ -311,14 +344,6 @@ pub fn pinch_zoom_frames(
     end_span: u16,
     steps: usize,
 ) -> Vec<[TouchscreenContact; 2]> {
-    let margin_min = 500u16;
-    let margin_max = 65000u16;
-    let cx = center_x.clamp(margin_min + 200, margin_max - 200);
-    let cy = center_y.clamp(margin_min + 200, margin_max - 200);
-    let max_dx = cx.saturating_sub(margin_min).min(margin_max.saturating_sub(cx));
-    let max_dy = cy.saturating_sub(margin_min).min(margin_max.saturating_sub(cy));
-    let max_half = max_dx.min(max_dy.saturating_mul(2)).max(100);
-
     let count = steps.max(2);
     let mut frames = Vec::with_capacity(count + 3);
     for i in 0..=count {
@@ -326,22 +351,7 @@ pub fn pinch_zoom_frames(
         let span = ((start_span as f64) + ((end_span as f64) - (start_span as f64)) * t)
             .round()
             .max(200.0) as u16;
-        let dx = (span / 2).min(max_half);
-        let dy = dx / 2;
-        let frame = [
-            TouchscreenContact {
-                identity: 0,
-                touching: true,
-                x: cx - dx,
-                y: cy - dy,
-            },
-            TouchscreenContact {
-                identity: 1,
-                touching: true,
-                x: cx + dx,
-                y: cy + dy,
-            },
-        ];
+        let frame = pinch_contact_frame(center_x, center_y, span, true);
         if i == 0 {
             // Extra stationary contact-down frame prevents iOS from interpreting start of motion as pan.
             frames.push(frame);
