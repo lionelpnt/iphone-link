@@ -50,7 +50,6 @@ use crate::dcomp_presenter::{
     DWMSBT_NONE as DCOMP_DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW as DCOMP_DWMSBT_TRANSIENTWINDOW,
     WIN11_SYSTEMBACKDROP_MIN_BUILD,
 };
-use crate::i18n::Lang;
 use crate::native_input::{
     dispatch_char_with_shift_latching, resolve_global_shortcut, resolve_slint_shortcut,
     GlobalShortcutAction, NativeInputRouter,
@@ -287,23 +286,24 @@ fn update_host_window_title(hwnd: isize, model_name: &str) {
     extern "system" {
         fn SetWindowTextW(hWnd: isize, lpString: *const u16) -> i32;
     }
-    static LAST_TITLE: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
+    static LAST_MODEL: std::sync::OnceLock<std::sync::Mutex<Option<String>>> =
+        std::sync::OnceLock::new();
     if hwnd == 0 {
         return;
     }
     let trimmed = model_name.trim();
+    let mutex = LAST_MODEL.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(mut guard) = mutex.lock() {
+        if guard.as_deref() == Some(trimmed) {
+            return;
+        }
+        guard.replace(trimmed.to_string());
+    }
     let desired = if trimmed.is_empty() {
         "iPhone Link".to_string()
     } else {
         format!("{trimmed} — iPhone Link")
     };
-    let mutex = LAST_TITLE.get_or_init(|| std::sync::Mutex::new(String::new()));
-    if let Ok(mut guard) = mutex.lock() {
-        if *guard == desired {
-            return;
-        }
-        *guard = desired.clone();
-    }
     let wide: Vec<u16> = desired.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
         let _ = SetWindowTextW(hwnd, wide.as_ptr());
@@ -10770,6 +10770,9 @@ pub fn run_native_ui(
         let auto_audio_reopened_gen_rc = Rc::new(Cell::new(0u64));
         let last_err_refresh_rc: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
         let prev_phase_err_rc = Rc::new(Cell::new(false));
+        let startup_enabled_cached_rc = Rc::new(Cell::new(
+            crate::window_dwm::is_start_with_windows_enabled(),
+        ));
         let logo_scale_sync = last_logo_scale_bits.clone();
         let ls_drawer_sync = apply_drawer_transition.clone();
         let ls_vis_sync = ls_overlay_visible.clone();
@@ -11129,7 +11132,7 @@ pub fn run_native_ui(
                         vw,
                         vh,
                         u.get_rotation_deg().clamp(0, 359) as u16,
-                        fit_mode_to_enum(&u.get_fit_mode().to_string()),
+                        fit_mode_to_enum(u.get_fit_mode().as_str()),
                         mirror::is_airplay_active(),
                     )
                 };
@@ -11337,6 +11340,7 @@ pub fn run_native_ui(
                     NativeTrayEvent::ToggleStartup => {
                         let next = !crate::window_dwm::is_start_with_windows_enabled();
                         let _ = crate::window_dwm::set_start_with_windows(next);
+                        startup_enabled_cached_rc.set(next);
                     }
                     NativeTrayEvent::CheckUpdates => {
                         if hwnd != 0 {
@@ -11386,9 +11390,12 @@ pub fn run_native_ui(
                 return;
             }
 
+            if tick % 250 == 0 {
+                startup_enabled_cached_rc.set(crate::window_dwm::is_start_with_windows_enabled());
+            }
             if let Some(ref th) = *tray_rc.borrow() {
                 th.update_flags(TrayMenuFlags {
-                    startup: crate::window_dwm::is_start_with_windows_enabled(),
+                    startup: startup_enabled_cached_rc.get(),
                     landscape: u.get_is_landscape(),
                     stealth: u.get_stealth_active(),
                     audio_pc: u.get_audio_pc_active() && !u.get_audio_muted(),

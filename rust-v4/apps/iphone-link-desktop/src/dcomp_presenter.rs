@@ -1144,7 +1144,9 @@ const PM_REMOVE_FLAG: u32 = 0x0001;
 const TME_LEAVE_FLAG: u32 = 0x0000_0002;
 const WS_EX_NOREDIRECTIONBITMAP: u32 = 0x0020_0000;
 const WS_EX_APPWINDOW: u32 = 0x0004_0000;
+#[allow(dead_code)]
 const WS_POPUP_FLAG: u32 = 0x8000_0000;
+#[allow(dead_code)]
 const WS_THICKFRAME_FLAG: u32 = 0x0004_0000;
 #[allow(dead_code)]
 const WS_MINIMIZEBOX_FLAG: u32 = 0x0002_0000;

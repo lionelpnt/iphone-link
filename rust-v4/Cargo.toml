@@ -7,30 +7,6 @@ members = [
     "apps/iphone-link-desktop",
 ]
 
-[workspace.dependencies]
-idevice = { version = "=0.1.68", path = "crates/local/idevice", default-features = false, features = [
-    "ring",
-    "amfi",
-    "usbmuxd",
-    "core_device_proxy",
-    "tunnel_tcp_stack",
-    "rsd",
-    "display_stream",
-    "mobile_image_mounter",
-    "tss",
-    "cryptexd",
-    "remote_pairing",
-    "springboardservices",
-    "notification_proxy",
-    "house_arrest",
-    "installation_proxy",
-] }
-tokio = { version = "1", path = "crates/local/tokio", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
-plist = { version = "1.7", path = "crates/local/plist" }
-serde = { version = "1.0", path = "crates/local/serde", features = ["derive"] }
-serde_json = { version = "1.0", path = "crates/local/serde_json" }
-tracing = { version = "0.1", path = "crates/local/tracing" }
-
 [profile.release]
 opt-level = 3
 lto = "thin"
@@ -40,3 +16,10 @@ panic = "unwind"
 
 [profile.release.package."*"]
 opt-level = "s"
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+strip = false
