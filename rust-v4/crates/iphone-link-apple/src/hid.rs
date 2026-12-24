@@ -302,6 +302,8 @@ pub fn swipe_direction_steps(dir: &str) -> Option<Vec<TouchStep>> {
 }
 
 /// Generate symmetric 2-finger pinch zoom multitouch contact frames centered at `(center_x, center_y)`.
+/// Clamps the pinch half-span symmetrically so the midpoint `(cx, cy)` NEVER drifts even near screen edges,
+/// and inserts an extra initial stationary frame so iOS latches both contacts cleanly before zooming.
 pub fn pinch_zoom_frames(
     center_x: u16,
     center_y: u16,
@@ -309,32 +311,42 @@ pub fn pinch_zoom_frames(
     end_span: u16,
     steps: usize,
 ) -> Vec<[TouchscreenContact; 2]> {
+    let margin_min = 500u16;
+    let margin_max = 65000u16;
+    let cx = center_x.clamp(margin_min + 200, margin_max - 200);
+    let cy = center_y.clamp(margin_min + 200, margin_max - 200);
+    let max_dx = cx.saturating_sub(margin_min).min(margin_max.saturating_sub(cx));
+    let max_dy = cy.saturating_sub(margin_min).min(margin_max.saturating_sub(cy));
+    let max_half = max_dx.min(max_dy.saturating_mul(2)).max(100);
+
     let count = steps.max(2);
-    let mut frames = Vec::with_capacity(count + 2);
+    let mut frames = Vec::with_capacity(count + 3);
     for i in 0..=count {
         let t = (i as f64) / (count as f64);
         let span = ((start_span as f64) + ((end_span as f64) - (start_span as f64)) * t)
             .round()
             .max(200.0) as u16;
-        let half = span / 2;
-        let x0 = center_x.saturating_sub(half);
-        let y0 = center_y.saturating_sub(half / 2);
-        let x1 = center_x.saturating_add(half);
-        let y1 = center_y.saturating_add(half / 2);
-        frames.push([
+        let dx = (span / 2).min(max_half);
+        let dy = dx / 2;
+        let frame = [
             TouchscreenContact {
                 identity: 0,
                 touching: true,
-                x: x0,
-                y: y0,
+                x: cx - dx,
+                y: cy - dy,
             },
             TouchscreenContact {
                 identity: 1,
                 touching: true,
-                x: x1,
-                y: y1,
+                x: cx + dx,
+                y: cy + dy,
             },
-        ]);
+        ];
+        if i == 0 {
+            // Extra stationary contact-down frame prevents iOS from interpreting start of motion as pan.
+            frames.push(frame);
+        }
+        frames.push(frame);
     }
     if let Some(last) = frames.last().copied() {
         frames.push([
@@ -3315,6 +3327,31 @@ mod tests {
 
         crate::physical_stream::set_physical_hid_active_for_test(false);
         reset_hid_runtime_state();
+    }
+
+    #[test]
+    fn test_pinch_zoom_frames_zero_drift_midpoint() {
+        for (cx, cy) in [(32768u16, 32768u16), (2000, 1000), (64000, 63000), (0, 65535)] {
+            let frames = pinch_zoom_frames(cx, cy, 9000, 23000, 10);
+            assert_eq!(frames.len(), 13); // 1 settle + 11 steps + 1 release
+            // First two frames are identical (stationary settle)
+            assert_eq!(frames[0][0].x, frames[1][0].x);
+            assert_eq!(frames[0][0].y, frames[1][0].y);
+            assert_eq!(frames[0][1].x, frames[1][1].x);
+            assert_eq!(frames[0][1].y, frames[1][1].y);
+            // Midpoint is strictly invariant across all frames (no pan drift)
+            let mid_x = (frames[0][0].x as u32 + frames[0][1].x as u32) / 2;
+            let mid_y = (frames[0][0].y as u32 + frames[0][1].y as u32) / 2;
+            for f in &frames {
+                assert!(f[0].x >= 500 && f[1].x <= 65000);
+                assert!(f[0].y >= 500 && f[1].y <= 65000);
+                assert_eq!((f[0].x as u32 + f[1].x as u32) / 2, mid_x);
+                assert_eq!((f[0].y as u32 + f[1].y as u32) / 2, mid_y);
+            }
+            // Final frame releases both contacts
+            let last = frames.last().unwrap();
+            assert!(!last[0].touching && !last[1].touching);
+        }
     }
 
     #[test]

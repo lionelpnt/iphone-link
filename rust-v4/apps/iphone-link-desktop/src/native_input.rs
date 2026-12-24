@@ -1283,8 +1283,8 @@ impl NativeInputRouter {
                 if ctrl {
                     let zoom_in = delta_y >= 0;
                     let (start_span, end_span) = if zoom_in { (9000u16, 23000u16) } else { (23000u16, 9000u16) };
-                    let frames = pinch_zoom_frames(hid_x, hid_y, start_span, end_span, 8);
-                    let _ = dispatch_physical_multitouch_frames(&frames, 12);
+                    let frames = pinch_zoom_frames(hid_x, hid_y, start_span, end_span, 10);
+                    let _ = dispatch_physical_multitouch_frames(&frames, 10);
                 } else {
                     let (stage_nx, stage_ny) = ios_hid_to_stage_norm(hid_x, hid_y, cfg.rotation_deg);
                     if delta_x != 0 && delta_x.abs() >= delta_y.abs() {
