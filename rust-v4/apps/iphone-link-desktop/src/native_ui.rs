@@ -11402,20 +11402,13 @@ pub fn run_native_ui(
                 });
             }
 
-            let screen_json = mirror::global_screen_status_json();
-            let Ok(sv) = serde_json::from_str(&screen_json) else {
-                return;
-            };
-            let phase = sv.get("phase").and_then(|v| v.as_str()).unwrap_or("idle");
-            let stage = sv.get("stage").and_then(|v| v.as_str()).unwrap_or("");
-            let stage_progress = sv
-                .get("stageProgress")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(0)
-                .clamp(0, 100) as i32;
-            let stage_title = sv.get("stageTitle").and_then(|v| v.as_str()).unwrap_or("");
-            let stage_detail = sv.get("stageDetail").and_then(|v| v.as_str()).unwrap_or("");
-            let err_str = sv.get("error").and_then(|v| v.as_str()).unwrap_or("");
+            let sv = mirror::global_screen_ui_status();
+            let phase = sv.phase.as_str();
+            let stage = sv.stage.as_str();
+            let stage_progress = sv.stage_progress;
+            let stage_title = sv.stage_title.as_str();
+            let stage_detail = sv.stage_detail.as_str();
+            let err_str = sv.error.as_str();
             let airplay_active = mirror::is_airplay_active();
             let standalone = mirror::is_airplay_standalone_no_hid_active();
 
@@ -11632,7 +11625,7 @@ pub fn run_native_ui(
                 u.set_is_airplay_session(true);
             }
             if effective_stage == "waiting_airplay" {
-                let note_str = sv.get("note").and_then(|v| v.as_str()).unwrap_or("").trim();
+                let note_str = sv.note.trim();
                 let sync_detail = if !note_str.is_empty() {
                     note_str
                 } else {

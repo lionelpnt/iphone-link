@@ -3658,6 +3658,41 @@ pub fn global_request_keyframe_pli() -> String {
     )
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct ScreenUiStatusSnapshot {
+    pub phase: String,
+    pub stage: String,
+    pub stage_progress: i32,
+    pub stage_title: String,
+    pub stage_detail: String,
+    pub error: String,
+    pub note: String,
+}
+
+/// Lightweight direct snapshot for the desktop UI polling loop (avoids JSON
+/// serialization, telemetry atomic reads, escaping, and re-parsing every 240 ms).
+pub fn global_screen_ui_status() -> ScreenUiStatusSnapshot {
+    let now_ms = now_epoch_ms();
+    let g = mirror_runtime().lock().unwrap_or_else(|e| e.into_inner());
+    let in_cooldown = now_ms < g.stop_cooldown_until_ms;
+    if in_cooldown {
+        return ScreenUiStatusSnapshot {
+            phase: "idle".to_string(),
+            note: g.note.clone().unwrap_or_default(),
+            ..Default::default()
+        };
+    }
+    ScreenUiStatusSnapshot {
+        phase: g.phase.clone(),
+        stage: g.stage.clone(),
+        stage_progress: g.stage_progress.clamp(0, 100) as i32,
+        stage_title: g.stage_title.clone(),
+        stage_detail: g.stage_detail.clone(),
+        error: g.error.clone().unwrap_or_default(),
+        note: g.note.clone().unwrap_or_default(),
+    }
+}
+
 pub fn global_screen_status_json() -> String {
     let g = mirror_runtime().lock().unwrap_or_else(|e| e.into_inner());
     g.screen_status_json(now_epoch_ms())
