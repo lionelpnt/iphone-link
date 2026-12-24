@@ -2956,6 +2956,10 @@ pub enum PhysicalHidCommand {
         /// `(contact, x, y, delay_after_ms)`
         steps: Vec<(bool, u16, u16, u64)>,
     },
+    MultitouchSequence {
+        /// Each frame: `(two contacts [(identity, touching, x, y); 2], delay_after_ms)`
+        frames: Vec<([(u8, bool, u16, u16); 2], u64)>,
+    },
     Button {
         page: u16,
         usage: u16,
@@ -3199,6 +3203,28 @@ pub fn build_touchscreen_report_58b(contact: bool, x: u16, y: u16, mono_ns: u64)
     let ts_le = mono_ns.to_le_bytes();
     out.extend_from_slice(&ts_le[..6]);
     out.extend_from_slice(&[0u8; 8]);
+    out
+}
+
+/// Builds a 58-byte CoreDevice `mainTouchscreen` HID report (`REPORT_ID = 0x09`,
+/// `_ServiceID = 257`) carrying up to 5 simultaneous contacts.
+/// Layout verified against `pymobiledevice3/remote/core_device/hid_service.py`.
+pub fn build_multitouch_report_58b(contacts: &[(u8, bool, u16, u16)], mono_ns: u64) -> Vec<u8> {
+    let count = contacts.len().min(5);
+    let mut out = vec![0u8; 58];
+    out[0] = 0x09; // TOUCHSCREEN_REPORT_ID
+    out[1] = count as u8;
+    out[2] = 0x05; // TOUCHSCREEN_CONTACT_COUNT_MAXIMUM
+    for (i, &(identity, touching, x, y)) in contacts.iter().take(5).enumerate() {
+        let off = 3 + i * 5;
+        let id = identity.min(4);
+        out[off] = (if touching { 0xC0 } else { 0x00 }) | id;
+        out[off + 1..off + 3].copy_from_slice(&x.to_le_bytes());
+        out[off + 3..off + 5].copy_from_slice(&y.to_le_bytes());
+    }
+    out[40..44].copy_from_slice(&[0x02, 0x00, 0x00, 0x00]);
+    let ts_le = mono_ns.to_le_bytes();
+    out[44..50].copy_from_slice(&ts_le[..6]);
     out
 }
 
@@ -3962,6 +3988,36 @@ fn spawn_physical_hid_worker(
                                         contact,
                                         x,
                                         y,
+                                        monotonic_ns_48(),
+                                    );
+                                    let req =
+                                        build_uhid_send_xpc(report, UHID_TOUCHSCREEN_SERVICE_ID);
+                                    send_xpc_oneway_auto_heal(
+                                        &router,
+                                        uhid_port,
+                                        &mut uhid_xpc,
+                                        &req,
+                                        Some(&mut kb_service_id),
+                                        "universalhidservice",
+                                    )
+                                    .await?;
+                                    sent_this_cmd += 1;
+                                    if delay_ms > 0 {
+                                        std::thread::sleep(Duration::from_millis(delay_ms));
+                                        if let Some(ref mut ind) = indigo_xpc {
+                                            if ind.drain_incoming_h2_nonblocking().is_err() {
+                                                indigo_xpc = None;
+                                            }
+                                        }
+                                    }
+                                }
+                                Ok(sent_this_cmd)
+                            }
+                            PhysicalHidCommand::MultitouchSequence { frames } => {
+                                ensure_auth_settle();
+                                for (contacts, delay_ms) in frames {
+                                    let report = build_multitouch_report_58b(
+                                        &contacts,
                                         monotonic_ns_48(),
                                     );
                                     let req =
@@ -6106,6 +6162,37 @@ pub fn spawn_physical_hybrid_hid_gate_worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_multitouch_report_58b_layout() {
+        // Matches single-contact report byte-for-byte when identity = 2
+        let single = build_touchscreen_report_58b(true, 16384, 49152, 0x1122_3344_5566);
+        let mt_one = build_multitouch_report_58b(&[(2, true, 16384, 49152)], 0x1122_3344_5566);
+        assert_eq!(mt_one, single);
+
+        // Two simultaneous contacts (id 0 touching, id 1 touching)
+        let mt_two = build_multitouch_report_58b(
+            &[(0, true, 1000, 2000), (1, true, 3000, 4000)],
+            0x0102_0304_0506,
+        );
+        assert_eq!(mt_two.len(), 58);
+        assert_eq!(&mt_two[0..3], &[0x09, 0x02, 0x05]);
+        assert_eq!(mt_two[3], 0xC0);
+        assert_eq!(&mt_two[4..6], &1000u16.to_le_bytes());
+        assert_eq!(&mt_two[6..8], &2000u16.to_le_bytes());
+        assert_eq!(mt_two[8], 0xC1);
+        assert_eq!(&mt_two[9..11], &3000u16.to_le_bytes());
+        assert_eq!(&mt_two[11..13], &4000u16.to_le_bytes());
+        assert_eq!(&mt_two[13..40], &[0u8; 27]);
+        assert_eq!(&mt_two[40..44], &[0x02, 0x00, 0x00, 0x00]);
+        assert_eq!(&mt_two[44..50], &[0x06, 0x05, 0x04, 0x03, 0x02, 0x01]);
+        assert_eq!(&mt_two[50..58], &[0u8; 8]);
+
+        // Release clears touch/in-range bits (0xC0) and keeps bare identity
+        let mt_rel = build_multitouch_report_58b(&[(0, false, 1000, 2000), (1, false, 3000, 4000)], 0);
+        assert_eq!(mt_rel[3], 0x00);
+        assert_eq!(mt_rel[8], 0x01);
+    }
 
     #[test]
     fn test_tahap238_remotexpc_hid_reports_and_xpc_packets() {

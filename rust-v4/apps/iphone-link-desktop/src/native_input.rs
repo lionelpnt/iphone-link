@@ -18,8 +18,8 @@ fn input_monotonic_ms() -> u64 {
 
 use iphone_link_apple::hid::{
     self, TouchStep, dispatch_physical_key_steps, dispatch_physical_key_usages,
-    dispatch_physical_touch, dispatch_physical_touch_steps, generate_ios_shortcut_steps,
-    generate_key_steps_for_char, pinch_zoom_frames, record_typed_char,
+    dispatch_physical_multitouch_frames, dispatch_physical_touch, dispatch_physical_touch_steps,
+    generate_ios_shortcut_steps, generate_key_steps_for_char, pinch_zoom_frames, record_typed_char,
 };
 use iphone_link_apple::mirror;
 use iphone_link_video::video_hwnd::{StageKeyEvent, StagePointerEvent};
@@ -1283,18 +1283,8 @@ impl NativeInputRouter {
                 if ctrl {
                     let zoom_in = delta_y >= 0;
                     let (start_span, end_span) = if zoom_in { (9000u16, 23000u16) } else { (23000u16, 9000u16) };
-                    let frames = pinch_zoom_frames(hid_x, hid_y, start_span, end_span, 5);
-                    if let (Some(first), Some(last)) = (frames.first(), frames.last()) {
-                        let steps = compute_wheel_touch_steps(
-                            first[0].x,
-                            first[0].y,
-                            if zoom_in { 120 } else { -120 },
-                            0,
-                            cfg.trackpad_speed_pct,
-                        );
-                        let _ = last;
-                        let _ = dispatch_physical_touch_steps(&steps);
-                    }
+                    let frames = pinch_zoom_frames(hid_x, hid_y, start_span, end_span, 8);
+                    let _ = dispatch_physical_multitouch_frames(&frames, 12);
                 } else {
                     let (stage_nx, stage_ny) = ios_hid_to_stage_norm(hid_x, hid_y, cfg.rotation_deg);
                     if delta_x != 0 && delta_x.abs() >= delta_y.abs() {

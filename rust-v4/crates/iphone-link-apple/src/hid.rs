@@ -2310,6 +2310,32 @@ pub fn dispatch_physical_touch_steps(steps: &[TouchStep]) -> bool {
     enqueue_physical_hid_command(PhysicalHidCommand::TouchSequence { steps: raw })
 }
 
+pub fn dispatch_physical_multitouch_frames(
+    frames: &[[TouchscreenContact; 2]],
+    frame_delay_ms: u64,
+) -> bool {
+    record_user_input_activity(false);
+    if !is_physical_hid_active() || frames.is_empty() {
+        return false;
+    }
+    let last_idx = frames.len() - 1;
+    let raw: Vec<([(u8, bool, u16, u16); 2], u64)> = frames
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            let delay = if i == last_idx { 0 } else { frame_delay_ms };
+            (
+                [
+                    (f[0].identity, f[0].touching, f[0].x, f[0].y),
+                    (f[1].identity, f[1].touching, f[1].x, f[1].y),
+                ],
+                delay,
+            )
+        })
+        .collect();
+    enqueue_physical_hid_command(PhysicalHidCommand::MultitouchSequence { frames: raw })
+}
+
 /// Resolves iOS Consumer Page (0x0C) button name -> `(usage_page, usage_code, hold_ms)`.
 pub fn resolve_named_button(name: &str) -> Option<(u16, u16, u64)> {
     match name.trim().to_ascii_lowercase().as_str() {
